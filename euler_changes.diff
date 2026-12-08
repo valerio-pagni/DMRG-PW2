@@ -1,0 +1,333 @@
+--- a/config.py
++++ b/config.py
+@@ -24,3 +24,19 @@
+ 
+ # ---- ultrametric limit: ED only, alpha beyond the DMRG sweep (sizes limited by double precision) ----
+ EXTREME = [(-6.0, [4, 8, 16]), (-10.0, [4, 8, 16]), (-20.0, [4, 8])]
++
++# ---- ETH Euler cluster (used only when EXECUTION_TARGET = "euler" in the notebook) ----
++# The notebook always runs on the MacBook. On Euler, the login node is used only for file transfer and
++# Slurm commands; all ED/DMRG work runs in Slurm array tasks on compute nodes (euler.py).
++# Values that are not known here are None / empty: set them before preparing a submission.
++# Slurm options left at None are omitted from the batch script (then the cluster defaults apply).
++EULER_LOGIN       = 'vpagni@euler.ethz.ch'   # login: ssh vpagni@euler.ethz.ch
++EULER_PROJECT_DIR = None    # absolute path of this project folder on Euler (required)
++EULER_PYTHON      = 'python3'                # interpreter on the compute node after EULER_SETUP
++EULER_SETUP       = []      # shell lines run on the compute node before Python (module loads, venv ...)
++SLURM_ACCOUNT     = None    # --account
++SLURM_PARTITION   = None    # --partition
++SLURM_CPUS        = None    # --cpus-per-task (also sets the BLAS/OpenMP thread count)
++SLURM_MEM_PER_CPU = None    # --mem-per-cpu, e.g. '4G'
++SLURM_TIME        = None    # --time, e.g. '24:00:00' (per array task, i.e. per alpha)
++SLURM_EXTRA       = []      # further lines, e.g. ['#SBATCH --mail-type=END']
+--- a/fss.py
++++ b/fss.py
+@@ -187,14 +187,15 @@
+     """Dimer-decimation prediction for the critical field on the ultrametric side: h_c/J = sqrt(2) 4^alpha."""
+     return np.sqrt(2)*4.0**a
+ 
+-def extreme_scan(cases=None, out='results/extreme.json'):
++def extreme_scan(cases=None, out='results/extreme.json', compute=True):
+     """ED crossings and max-slope exponents for config.EXTREME, in a window around the RG prediction;
+-    cached in `out` (computed once)."""
++    cached in `out` (computed once). compute=False only reads the cache (missing alphas are reported)."""
+     import os, ed
+     os.makedirs(os.path.dirname(out), exist_ok=True)
+     res = json.load(open(out)) if os.path.exists(out) else {}
+     for a, sizes in (cases or config.EXTREME):
+         if str(a) in res: continue
++        if not compute: print(f'alpha={a}: not in {out} yet (computed by the Euler batch)'); continue
+         hc = hc_rg(a); res[str(a)] = ed.pair_crossings(a, sizes, hc/4, 100*hc, ngrid=200)
+         json.dump(res, open(out, 'w'), indent=1); print(f'alpha={a}: done', flush=True)
+     return {float(k): v for k, v in res.items()}
+--- a/README.txt
++++ b/README.txt
+@@ -10,6 +10,20 @@
+   Settings: the notebook's settings cell (alphas, DMRG sizes, fit settings); defaults and bond dimensions
+   in config.py. Sizes must be run in increasing order.
+ 
++EXECUTION TARGET (first code cell of the notebook)
++  EXECUTION_TARGET = "macbook"   default: everything is computed locally, as before.
++  EXECUTION_TARGET = "euler"     ETH Euler via Slurm. The notebook still runs on the MacBook; it only writes
++     euler/tasks.json and euler/pw2_fss.sbatch (euler.py) and prints the manual commands:
++       rsync project -> Euler,  ssh vpagni@euler.ethz.ch,  sbatch euler/pw2_fss.sbatch,  squeue -u vpagni,
++       rsync results/ back.  Then rerun the analysis sections 4-5.
++     One Slurm array task per alpha runs the ED scan and all DMRG sizes for that alpha on a compute node
++     (python3 euler.py run euler/tasks.json INDEX), using ed.scan, fss.make_jobs, worker.py, fss.make_refine_jobs.
++     The login node is used only for file transfer and Slurm commands.
++     Required before use: config.EULER_PROJECT_DIR. Not known in advance and therefore None/empty by default
++     (set in the notebook's Euler cell or config.py): EULER_SETUP (modules / Python environment providing numpy,
++     scipy, matplotlib, physics-tenpy), SLURM_ACCOUNT, SLURM_PARTITION, SLURM_CPUS, SLURM_MEM_PER_CPU, SLURM_TIME.
++     Slurm options left at None are omitted from the script (cluster defaults apply).
++
+ RESULTS STORE (store.py)
+   One file per method, size and alpha:  results/dmrg/N064/alpha-1.250.jsonl, results/ed/N016/alpha+0.500.jsonl
+   (one JSON line per field point: h, E0, gap, U, m2, chi, S_max, truncation error, time).
+@@ -30,6 +44,9 @@
+   dmrg_pw2.py    TeNPy DMRG: parity sectors (gap = two ground states), minimal exact MPO,
+                  Monna ordering for alpha<0, Binder cumulant via the MPO of M^2
+   worker.py      DMRG worker (python3 worker.py JOBS.json): skips stored points, warm starts
++  euler.py       Euler/Slurm support: writes the task list and sbatch script, prints the manual commands;
++                 'python3 euler.py run TASKS INDEX' is what a compute node executes
++  build_nb.py    generates PW2_quantum_FSS.ipynb (python3 build_nb.py); edit this, not the notebook
+   fss.py         pair crossings; crossing and max-slope estimators of 1/nu and z; refinement;
+                  targets (FRG, local Ising, Q-FSS, dimer RG); fit y_inf + c N^-omega; table
+   frg_data.py    FRG reference curves (interpolated through the raw points, joined to mean field)
+--- a/build_nb.py
++++ b/build_nb.py
+@@ -21,6 +21,12 @@
+ 5. The ultrametric limit: test of the dimer-decimation RG
+ 6. How to read the results
+ 
++**Execution target.** `EXECUTION_TARGET` at the top of the first code cell selects where the expensive work runs:
++`"macbook"` (default) computes on this machine, exactly as before; `"euler"` prepares a Slurm array job for ETH's
++Euler cluster (`euler.py`, settings in the Euler cell below) and prints the manual commands to copy the project,
++submit, monitor and copy the results back. Nothing is transferred or submitted by the notebook itself. Sections 4
++and 5 (analysis) are the same in both modes.
++
+ **Running.** Top to bottom. Results are stored in one file per method, system size and α,
+ `results/{ed,dmrg}/N032/alpha+1.300.jsonl` (one line per field point). Nothing is computed twice: a point counts as
+ done when its file holds the same field at a bond dimension at least as large, so the notebook can be interrupted and
+@@ -30,7 +36,10 @@
+ sweep takes a few hours on a laptop. Plots are displayed, not saved.""")
+ 
+ md(r"""## 0. Setup and settings""")
+-co(r"""import os, sys, json, subprocess, warnings, numpy as np
++co(r"""EXECUTION_TARGET = "macbook"  # "macbook" or "euler"
++assert EXECUTION_TARGET in ("macbook", "euler")
++
++import os, sys, json, subprocess, warnings, numpy as np
+ warnings.filterwarnings('ignore')
+ import config, ed, fss, plots
+ import dmrg_pw2 as D
+@@ -53,9 +62,26 @@
+ config.REFINE_NPTS  = 5       # points added around each crossing and each maximum slope ...
+ config.REFINE_REL   = 0.04    # ... within +-REFINE_REL
+ config.EXTRAP_PAIRS = None    # pairs used in y(N) = y_inf + c N^-omega: None = all, k = the k largest (needs >= 3)
++RUN_CHECKS = True             # sections 3a-3c: short DMRG checks, run on this machine in both modes (~2 min)
+ print('bond dimensions:', config.CHI)
+ import store; store.inventory()        # stored field points per alpha and size""")
+ 
++md(r"""**Euler settings** (used only if `EXECUTION_TARGET == "euler"`). Defaults are in `config.py`. Values that are not
++known in advance are `None` or empty and must be set (here or in `config.py`) before preparing a submission. Slurm
++options left at `None` are omitted from the batch script, so the cluster defaults apply. Each array task computes one
++α for all requested sizes, so `SLURM_TIME` is the time for one α.""")
++co(r"""config.EULER_LOGIN       = 'vpagni@euler.ethz.ch'   # ssh vpagni@euler.ethz.ch
++config.EULER_PROJECT_DIR = None     # absolute path of this project folder on Euler (required)
++config.EULER_PYTHON      = 'python3'
++config.EULER_SETUP       = []       # shell lines run before Python on the compute node (module loads, venv activation)
++config.SLURM_ACCOUNT     = None
++config.SLURM_PARTITION   = None
++config.SLURM_CPUS        = None     # --cpus-per-task (also the number of BLAS threads)
++config.SLURM_MEM_PER_CPU = None     # e.g. '4G'
++config.SLURM_TIME        = None     # e.g. '24:00:00'
++if EXECUTION_TARGET == "euler":
++    import euler""")
++
+ md(r"""## 1. Observables and estimators
+ 
+ **Measured at every field point** (ED and DMRG alike):
+@@ -88,9 +114,13 @@
+ 
+ md(r"""## 2. Exact diagonalisation ($N=8,16$)
+ Parity-resolved sparse ED. For each α the field window is found from $N=8$ (around the point where $U$ drops to $1/3$);
+-both sizes are scanned and then refined around their crossing and maxima of the slope.""")
+-co(r"""ed.scan(ALPHAS, config.ED_SIZES, config.ED_NPTS)
+-fss.make_refine_jobs(16, ALPHAS)""")
++both sizes are scanned and then refined around their crossing and maxima of the slope. In euler mode this step runs
++on the Euler compute nodes, at the start of each α task (section 3d).""")
++co(r"""if EXECUTION_TARGET == "macbook":
++    ed.scan(ALPHAS, config.ED_SIZES, config.ED_NPTS)
++    fss.make_refine_jobs(16, ALPHAS)
++else:
++    print('euler mode: the ED scans run on the Euler compute nodes (section 3d)')""")
+ 
+ md(r"""## 3. DMRG
+ 
+@@ -102,34 +132,48 @@
+   ultrametric bonds (length $N/2$) into nearest neighbours;
+ - early stopping and warm starts along each field scan (these change no result).
+ 
++The checks 3a–3c are short and run on this machine in both modes; `RUN_CHECKS = False` skips them.
++
+ **3a. DMRG = ED** at $N=16$, at the $(8,16)$ crossing.""")
+ co(r"""data = fss.load()
+-for a in [x for x in ALPHAS if x in data][::4]:
++for a in ([x for x in ALPHAS if x in data][::4] if RUN_CHECKS else []):
+     g = fss.gc_estimate(data, a); r = ed.solve(16, a, g); d, _ = D.point(16, a, g, chi=64)
+     print(f'alpha={a:+.2f}  E0 {r["E0"]:.8f} / {d["E0"]:.8f}   gap {r["gap"]:.6e} / {d["gap"]:.6e}'
+           f'   U {r["U"]:.6f} / {d["U"]:.6f}   (ED / DMRG)')""")
+ md(r"""**3b. Monna map** at the critical point of α=−1.25, $N=32$: with it the energy converges at small χ.""")
+ co(r"""import time
+ N, a = 32, -1.25; g = fss.gc_estimate(data, a) if a in data else 0.35
+-for name, perm in [('natural', None), ('Monna', D.bitrev_perm(N))]:
++for name, perm in ([('natural', None), ('Monna', D.bitrev_perm(N))] if RUN_CHECKS else []):
+     for chi in [32, 64, 128]:
+         t = time.time(); m = D.PW2TFIM(N, a, g, perm=perm); E0, psi, tr = D.ground(m, N, chi)
+         print(f'{name:8s} chi={chi:4d}  E0={E0:.8f}  S_max={max(psi.entanglement_entropy()):.3f}  trunc={tr:.1e}  ({time.time()-t:.0f}s)')""")
+ md(r"""**3c. Convergence in χ** at $N=32$ for the hardest α of the list (smallest $|\alpha|$): doubling χ should leave
+ $E_0$, $U$ and $\Delta$ unchanged; otherwise raise `config.CHI`. The same χ is used for every α, so the truncation
+ error also measures how hard each α is (panel c of the overview figure).""")
+-co(r"""a = min(ALPHAS, key=abs); g = fss.gc_estimate(data, a); N = 32
+-for chi in [config.CHI[N], 2*config.CHI[N]]:
++co(r"""a = min(ALPHAS, key=abs); g = fss.gc_estimate(data, a) if a in data else None; N = 32
++for chi in ([config.CHI[N], 2*config.CHI[N]] if RUN_CHECKS and g else []):
+     t = time.time(); d, _ = D.point(N, a, g, chi)
+     print(f'alpha={a:+.2f} chi={chi:4d}  E0={d["E0"]:.8f}  U={d["U"]:.5f}  gap={d["gap"]:.5f}  '
+           f'trunc={d["trunc"]:.1e}  ({time.time()-t:.0f}s)')""")
+ md(r"""**3d. Field scans.** For each size: a coarse scan around the latest crossing, then refined points around the new
+-$(N/2,N)$ crossing and around each size's maximum slope.""")
+-co(r"""for N in DMRG_SIZES:
+-    fss.make_jobs(N, ALPHAS, out=f'jobs_N{N}.json')
+-    run('worker.py', f'jobs_N{N}.json')
+-    fss.make_refine_jobs(N, ALPHAS, out=f'jobs_N{N}_refine.json')
+-    run('worker.py', f'jobs_N{N}_refine.json')""")
++$(N/2,N)$ crossing and around each size's maximum slope.
++
++- **macbook**: computed here, as before.
++- **euler**: `euler.prepare` writes `euler/tasks.json` (one Slurm array task per α, plus one for the extreme-α ED of
++  section 5 if it is not stored yet) and `euler/pw2_fss.sbatch`, then prints the manual commands. Each task runs
++  sections 2 and 3d for its α on a compute node with the same functions (`ed.scan`, `fss.make_jobs`, `worker.py`,
++  `fss.make_refine_jobs`, which need the previous size's results and therefore run inside the task); stored points
++  are skipped as usual and each α writes only its own result files. The notebook transfers and submits nothing.
++  After copying the results back, continue with section 4.""")
++co(r"""if EXECUTION_TARGET == "macbook":
++    for N in DMRG_SIZES:
++        fss.make_jobs(N, ALPHAS, out=f'jobs_N{N}.json')
++        run('worker.py', f'jobs_N{N}.json')
++        fss.make_refine_jobs(N, ALPHAS, out=f'jobs_N{N}_refine.json')
++        run('worker.py', f'jobs_N{N}_refine.json')
++else:
++    stored = json.load(open('results/extreme.json')) if os.path.exists('results/extreme.json') else {}
++    euler.prepare(ALPHAS, DMRG_SIZES, extreme=any(str(a) not in stored for a, _ in config.EXTREME))""")
+ 
+ md(r"""## 4. Exponents
+ Table: one line per (α, pair). `1/nu`, `z`: crossing method; `1/nu_m`, `z_m`: max-slope method; `target` as defined
+@@ -159,7 +203,7 @@
+ The plot tests this with the DMRG/ED pairs of the sweep ($\alpha\le-1.5$) and ED-only pairs at α=−6, −10, −20.
+ There the couplings span many decades (at α=−20, $N=16$: $10^{-6}$ to $10^{-24}$), beyond double precision, so
+ $N\le8$ is used at α=−20.""")
+-co(r"""extreme = fss.extreme_scan()
++co(r"""extreme = fss.extreme_scan(compute=(EXECUTION_TARGET == "macbook"))   # euler: stored values only
+ for a, ps in extreme.items():
+     for p in ps:
+         ex = (f'1/nu_m={p["inv_nu_max"]:.3f}  z_m={p["z_max"]:.3f}  (RG: 1, {abs(a)-1:.0f})' if p['N'] >= 8
+--- a/euler.py
++++ b/euler.py
+@@ -0,0 +1,116 @@
++"""ETH Euler (Slurm) support for EXECUTION_TARGET = "euler".
++
++The notebook runs on the MacBook. On Euler the login node is used only for file transfer and Slurm commands
++(sbatch, squeue); every ED/DMRG computation runs inside a Slurm array task on a compute node.
++
++prepare(alphas, sizes, extreme)       called from the notebook (MacBook). Writes
++                                      euler/tasks.json   one task per alpha (+ one for the extreme-alpha ED)
++                                      euler/pw2_fss.sbatch   the Slurm array script
++                                      and prints the exact manual commands. It never connects, transfers or submits.
++python3 euler.py run TASKS INDEX      executed by the batch script on a compute node: runs task INDEX.
++
++Each alpha task runs the same sequence as the notebook in "macbook" mode, with the existing functions:
++ED scan + refinement, then for each DMRG size fss.make_jobs -> worker.py -> fss.make_refine_jobs -> worker.py.
++Results go to the usual results/{ed,dmrg}/N.../alpha....jsonl files (store.py): every alpha writes only its own
++files, so array tasks never touch the same file, and stored points are skipped as always."""
++import os, sys, json, subprocess, shlex
++import config
++
++TASKS, SCRIPT, LOGS, JOBDIR = 'euler/tasks.json', 'euler/pw2_fss.sbatch', 'euler/logs', 'euler/jobs'
++# settings copied into tasks.json, so notebook overrides of config reach the compute nodes
++SNAPSHOT = ['ED_SIZES', 'ED_NPTS', 'CHI', 'NPTS', 'REL_WIDTH', 'REFINE_NPTS', 'REFINE_REL',
++            'FIT_REL', 'FIT_MIN_PTS', 'FIT_DEG', 'EXTREME']
++
++def _sbatch_text(ntasks):
++    opt = [('--account', config.SLURM_ACCOUNT), ('--partition', config.SLURM_PARTITION),
++           ('--cpus-per-task', config.SLURM_CPUS), ('--mem-per-cpu', config.SLURM_MEM_PER_CPU),
++           ('--time', config.SLURM_TIME)]
++    lines = ['#!/bin/bash',
++             '#SBATCH --job-name=pw2_fss',
++             f'#SBATCH --array=0-{ntasks - 1}',
++             f'#SBATCH --chdir={config.EULER_PROJECT_DIR}',
++             f'#SBATCH --output={LOGS}/pw2_fss_%A_%a.out']
++    lines += [f'#SBATCH {k}={v}' for k, v in opt if v is not None] + list(config.SLURM_EXTRA)
++    lines += ['', 'set -eo pipefail', '# environment (config.EULER_SETUP)'] + list(config.EULER_SETUP)
++    lines += ['export OMP_NUM_THREADS=${SLURM_CPUS_PER_TASK:-1}',
++              'export OPENBLAS_NUM_THREADS=$OMP_NUM_THREADS MKL_NUM_THREADS=$OMP_NUM_THREADS',
++              'echo "task $SLURM_ARRAY_TASK_ID of job $SLURM_ARRAY_JOB_ID on $(hostname), $(date)"',
++              f'{config.EULER_PYTHON} -c "import tenpy, scipy, numpy; print(\'tenpy\', tenpy.__version__)"',
++              f'{config.EULER_PYTHON} euler.py run {TASKS} "$SLURM_ARRAY_TASK_ID"',
++              'echo "finished $(date)"', '']
++    return '\n'.join(lines)
++
++def prepare(alphas, sizes, extreme=False):
++    """Write euler/tasks.json and euler/pw2_fss.sbatch for the given alphas and DMRG sizes, and print the
++    manual commands. Nothing is executed on Euler."""
++    if not config.EULER_PROJECT_DIR:
++        raise ValueError('Set config.EULER_PROJECT_DIR (absolute path of this project folder on Euler) first.')
++    tasks = [dict(kind='alpha', alpha=a, sizes=list(sizes)) for a in alphas]
++    if extreme: tasks.append(dict(kind='extreme'))
++    os.makedirs(LOGS, exist_ok=True); os.makedirs(JOBDIR, exist_ok=True)
++    settings = {k: getattr(config, k) for k in SNAPSHOT}
++    json.dump(dict(settings=settings, tasks=tasks), open(TASKS, 'w'), indent=1)
++    with open(SCRIPT, 'w') as f: f.write(_sbatch_text(len(tasks)))
++    print(f'wrote {TASKS} ({len(tasks)} array tasks: {len(alphas)} alphas x sizes {list(sizes)}'
++          + (' + extreme-alpha ED' if extreme else '') + f') and {SCRIPT}')
++    unset = [n for n in ['SLURM_ACCOUNT', 'SLURM_PARTITION', 'SLURM_CPUS', 'SLURM_MEM_PER_CPU', 'SLURM_TIME']
++             if getattr(config, n) is None]
++    if unset: print('not set (omitted from the script, cluster defaults apply):', ', '.join(unset))
++    if not config.EULER_SETUP: print('EULER_SETUP is empty: the compute node must find numpy, scipy and physics-tenpy '
++                                     f'with {config.EULER_PYTHON} as is.')
++    commands()
++
++def commands():
++    """Print the exact manual commands for one Euler round trip."""
++    login, rdir = config.EULER_LOGIN, config.EULER_PROJECT_DIR
++    user = login.split('@')[0]; here = shlex.quote(os.getcwd())
++    print(f'''
++=== manual commands (nothing has been run) ===
++# 1. MacBook: go to the project folder
++cd {here}
++
++# 2. MacBook: create the remote folder once, then copy the project including results/ (file transfer only).
++#    -u keeps files that are newer on Euler, so results not yet copied back are never overwritten.
++ssh {login} "mkdir -p {rdir}"
++rsync -avu --exclude '__pycache__' --exclude '.ipynb_checkpoints' ./ {login}:{rdir}/
++
++# 3. Log in to Euler (login node: Slurm commands only)
++ssh {login}
++cd {rdir}
++sbatch {SCRIPT}
++squeue -u {user}
++#    progress of a task: tail {LOGS}/pw2_fss_<jobid>_<task>.out ; when squeue shows no more jobs: exit
++
++# 4. MacBook: copy the results back into the existing results/ folder.
++#    --backup keeps any local file that would be replaced as <name>.before_euler (ignored by the analysis;
++#    its points can be merged with store.migrate(['<file>.before_euler'])).
++cd {here}
++rsync -av --backup --suffix=.before_euler {login}:{rdir}/results/ ./results/
++rsync -av {login}:{rdir}/{LOGS}/ ./{LOGS}/
++
++# 5. Notebook: rerun sections 4 and 5 (analysis reads results/ as usual).
++''')
++
++def run_task(tasks_file, index):
++    """Compute-node entry point: run task `index` of tasks_file."""
++    spec = json.load(open(tasks_file))
++    for k, v in spec['settings'].items():          # JSON turns int dict keys into strings
++        setattr(config, k, {int(n): x for n, x in v.items()} if isinstance(v, dict) else v)
++    t = spec['tasks'][index]; print('task', index, t, flush=True)
++    import ed, fss
++    worker = lambda jobs: subprocess.run([sys.executable, 'worker.py', jobs], check=True)
++    if t['kind'] == 'extreme':
++        fss.extreme_scan(); return
++    a = t['alpha']; os.makedirs(JOBDIR, exist_ok=True)
++    ed.scan([a], config.ED_SIZES, config.ED_NPTS)             # notebook section 2
++    fss.make_refine_jobs(config.ED_SIZES[-1], [a])
++    for N in t['sizes']:                                       # notebook section 3d
++        tag = f'{JOBDIR}/N{N:03d}_alpha{a:+.3f}'
++        fss.make_jobs(N, [a], out=f'{tag}.json'); worker(f'{tag}.json')
++        fss.make_refine_jobs(N, [a], out=f'{tag}_refine.json'); worker(f'{tag}_refine.json')
++
++if __name__ == '__main__':
++    if len(sys.argv) == 4 and sys.argv[1] == 'run':
++        run_task(sys.argv[2], int(sys.argv[3]))
++    else:
++        print(__doc__)

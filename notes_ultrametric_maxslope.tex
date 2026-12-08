@@ -1,0 +1,157 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{microtype}
+\usepackage[colorlinks=true,linkcolor=blue!60!black]{hyperref}
+\newcommand{\ket}[1]{|#1\rangle}
+
+\title{PW2 transverse-field Ising model:\\ the ultrametric limit and the max-slope estimators}
+\date{}
+\begin{document}
+\maketitle
+
+\section{No finite $\alpha_{\rm fin}$ on the ultrametric side}
+
+\subsection*{Setup}
+We consider
+\begin{equation}
+  H=-\sum_{i<j}J_{ij}\,S^z_iS^z_j-h\sum_iS^x_i,\qquad S=\sigma/2,
+\end{equation}
+on a ring of $N=2^L$ sites. Site $i$ is coupled only to $i\pm2^n$, with bond strength $b_n\propto2^{|\alpha|n}$ for $\alpha<0$. The longest bonds are therefore the strongest:
+\begin{itemize}
+\item the top bond (distance $N/2$) pairs each site with exactly one partner;
+\item each lower level is weaker by the factor
+\begin{equation}
+  r=2^{-|\alpha|}\ll1\qquad(|\alpha|\ \text{large}).
+\end{equation}
+\end{itemize}
+With the normalisation of the paper, the top bond is $K=2^{\alpha}J$.
+
+\subsection*{One decimation step (valid for $h\ll K$)}
+\begin{enumerate}
+\item \textbf{Pairing.} The top bonds group the sites into $N/2$ dimers $\{i,i+N/2\}$. Each dimer has energy $-K\,S^z_1S^z_2$. The aligned states $\ket{\uparrow\uparrow},\ket{\downarrow\downarrow}$ have energy $-K/4$ and the anti-aligned ones $+K/4$, a splitting of $K/2$.
+\item \textbf{Effective spin.} We keep only the aligned doublet and define a new spin-$\tfrac12$ variable $\tau$, with $\tau^z=+\tfrac12$ for $\ket{\uparrow\uparrow}$ and $\tau^z=-\tfrac12$ for $\ket{\downarrow\downarrow}$. Then $S^z_i=\tau^z$ on both sites of the dimer.
+\item \textbf{Effective field} (second order in $h$). The state $\ket{\uparrow\uparrow}$ is connected to $\ket{\downarrow\downarrow}$ through $\ket{\uparrow\downarrow}$ or $\ket{\downarrow\uparrow}$. Each step has matrix element $h/2$ and the intermediate state costs $K/2$. The tunnelling amplitude is therefore
+\begin{equation}
+  2\cdot\frac{(h/2)^2}{K/2}=\frac{h^2}{K}
+  \quad\Longrightarrow\quad
+  h'=\frac{2h^2}{K}.
+\end{equation}
+\item \textbf{Effective coupling.} Two dimers are linked by several parallel bonds of the next level, each acting as $-b\,\tau^z\tau'^z$. The new top coupling is
+\begin{equation}
+  K'=c\,r\,K,
+\end{equation}
+where $c=O(2\text{--}4)$ counts the parallel bonds.
+\item \textbf{Self-similarity.} The reduced system is again a PW2 ring, with $N/2$ sites and the same hierarchy up to factors of order one. The step can therefore be iterated.
+\end{enumerate}
+
+\subsection*{RG flow}
+Define $g=h/K$. One decimation step gives
+\begin{equation}
+  g'=\frac{h'}{K'}=\frac{2}{c\,r}\,g^2,
+  \qquad\text{fixed point}\quad g^*=\frac{c\,r}{2}\propto2^{-|\alpha|}.
+\end{equation}
+For $g<g^*$, $g$ flows to $0$: blocks of all sizes freeze and the system is ordered. For $g>g^*$, $g$ flows to $\infty$ and the system is a paramagnet. Since $g^*\ll1$ at large $|\alpha|$, the step is applied in its regime of validity ($h\ll K$), so the argument is controlled there.
+
+\subsection*{Predictions}
+\begin{itemize}
+\item \textbf{Critical field:}
+\begin{equation}
+  h_c=g^*K\propto2^{-|\alpha|}\,2^{\alpha}J=4^{\alpha}J.
+\end{equation}
+The data follow $h_c\simeq1.4\cdot4^{\alpha}J$ from $\alpha=-3$ to $\alpha=-20$.
+\item \textbf{$\nu$:} the slope of the map at the fixed point is $dg'/dg|_{g^*}=2$. Each doubling of $N$ doubles a deviation from $g^*$, so
+\begin{equation}
+  1/\nu=\log_22=1\qquad(\text{with $N$ as the length}).
+\end{equation}
+\item \textbf{$z$:} each step multiplies the energy scale by $cr$, so $\Delta(g_c)\propto(cr)^L=N^{\log_2(cr)}$ and
+\begin{equation}
+  z=|\alpha|-\log_2c.
+\end{equation}
+The data, $z\simeq|\alpha|-1$, correspond to $c\simeq2$.
+\end{itemize}
+
+\subsection*{Physical picture}
+A block of $2^k$ sites is a single spin after $k$ decimation steps. Two quantities compete:
+\begin{itemize}
+\item the energy to flip it against the rest, $K_k\sim(cr)^kK$, which shrinks with $k$ when $|\alpha|>\log_2c\approx1$;
+\item the amplitude to tunnel it quantum-mechanically, $h_k$. Because $g_k=h_k/K_k\to0$ doubly exponentially for $g<g^*$, large blocks tunnel much more slowly than their binding weakens.
+\end{itemize}
+At $T=0$ large blocks therefore never flip, and order survives for every finite $\alpha$. At $T>0$, a thermal flip costs only $K_k\to0$, so thermal order requires $K_k$ to grow with the block size, i.e.\ $|\alpha|<1$. This reproduces the thermal boundary $\alpha=-1$ of the paper.
+
+\subsection*{Conclusion}
+A quantum phase transition exists for every finite $\alpha<0$. The critical field $g_c>0$ vanishes only as $\alpha\to-\infty$, the decoupled-dimer limit. The transition disappears continuously and there is no finite $\alpha_{\rm fin}$.
+
+The direction that carries the order is imaginary time: $z\simeq|\alpha|-1$ becomes large, and
+\begin{equation}
+  d_{\rm eff}=d_s+z\simeq\frac{2}{|\alpha|}+|\alpha|-1
+\end{equation}
+never drops below $1$.
+
+\paragraph{Caveats.} The decimation is controlled only at large $|\alpha|$, and the factors of order one are not exact. For $-3\lesssim\alpha\lesssim-2$ the evidence is numerical: Binder crossings are stable for $N\le64$.
+
+\section{Max-slope estimators of $\nu$ and $z$}
+
+\subsection*{Definitions}
+\begin{itemize}
+\item Binder cumulant: $U(g,N)=1-\dfrac{\langle M^4\rangle}{3\langle M^2\rangle^2}$, with $M=\sum_iS^z_i$. It tends to $2/3$ in the ordered phase and to $0$ in the paramagnet.
+\item Gap: $\Delta(g,N)=E_1-E_0$.
+\item Scaling variable: $x=(g-g_c)\,N^{1/\nu}$.
+\item Finite-size scaling forms, with leading correction exponent $\omega$:
+\begin{align}
+  U&=f(x)+N^{-\omega}f_1(x),\\
+  \Delta&=N^{-z}\big[f_\Delta(x)+N^{-\omega}f_{\Delta,1}(x)\big].
+\end{align}
+\end{itemize}
+
+\subsection*{Crossing method}
+\begin{enumerate}
+\item Locate $g_c(N,2N)$ from $U_N=U_{2N}$.
+\item Since $\partial_gU=N^{1/\nu}f'(x)$,
+\begin{equation}
+  \frac1{\nu_{\rm eff}}=\log_2\frac{\partial_gU_{2N}}{\partial_gU_N}\bigg|_{g_c(N,2N)}.
+\end{equation}
+\item Similarly,
+\begin{equation}
+  z_{\rm eff}=\log_2\frac{\Delta_N}{\Delta_{2N}}\bigg|_{g_c(N,2N)}.
+\end{equation}
+\end{enumerate}
+
+\subsection*{Max-slope method}
+\begin{enumerate}
+\item For each size separately, find $h_{\max}(N)$, where $|\partial_gU|$ is largest, and its value $s_N=N^{1/\nu}\max|f'|$. Then
+\begin{equation}
+  \frac1{\nu_{\rm eff}}=\log_2\frac{s_{2N}}{s_N}.
+\end{equation}
+\item One has $h_{\max}(N)-g_c=x_m\,N^{-1/\nu}$, where $x_m$ is the position of the maximum of $|f'|$. Every size is therefore evaluated at the same value $x=x_m$ of the scaling variable, so $\Delta_N(h_{\max}(N))=N^{-z}f_\Delta(x_m)$ and
+\begin{equation}
+  z_{\rm eff}=\log_2\frac{\Delta_N(h_{\max}(N))}{\Delta_{2N}(h_{\max}(2N))}.
+\end{equation}
+\end{enumerate}
+
+\subsection*{Why the two methods give different results}
+Both methods have the same asymptotic limit but different finite-size corrections. They evaluate the scaling functions at different points, $x$ at the crossing and $x_m$, so the $N^{-\omega}$ correction amplitudes differ in size and often in sign. This is why, in the data, the two estimates bracket the FRG value.
+
+Both give effective exponents of the form
+\begin{equation}
+  y(N)=y_\infty+c\,N^{-\omega},
+\end{equation}
+so the same extrapolation fit applies to each. Agreement between the two extrapolated values is a consistency check.
+
+\subsection*{When the max-slope method is better}
+\begin{itemize}
+\item \textbf{Stationarity.} At the maximum $f''=0$, so a small error in locating $h_{\max}$ changes $s_N$ only at second order. The slope at the crossing changes at first order.
+\item \textbf{No $g_c$ needed.} Each size is self-referenced, so errors and drift in $g_c(N,2N)$ do not enter.
+\item \textbf{Crossings on the plateau.} At very negative $\alpha$ the curves cross almost on the ordered plateau ($U^*\to2/3$), where $f'$ is small and varies quickly. The crossing slope is unreliable there; the maximum slope is not.
+\end{itemize}
+
+\subsection*{When it is worse}
+\begin{itemize}
+\item The maximum must lie inside the scanned window and be well sampled. This is why the refinement adds points around $h_{\max}$.
+\item It uses a derivative of the data, which amplifies noise.
+\item For $z$ it evaluates $\Delta$ on the steep part of the transition, where $\Delta$ varies quickly. In the data its corrections are larger than at the crossing: about $0.15$ too low at $N=32$.
+\end{itemize}
+
+It is therefore a second estimator with different systematics, not a strictly better one. The useful information is the bracket formed by the two estimators together with the agreement of their extrapolations.
+
+\end{document}
